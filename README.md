@@ -68,7 +68,10 @@ The same pipeline, in text:
 
 Every stage that gives up **says so**. A specialist that fails is `failed`, not
 silently skipped. A file over the size cap is listed, not hidden. The second pass
-reports how many candidates it **dropped** — that number is the point.
+reports how many candidates it **dropped** — that number is the point. On the PR
+those disclosures ship collapsed under **Run details** in the pinned summary
+comment, so the open comment is the verdict and the findings and the honesty is
+one click away rather than absent.
 
 ### The quote gate (the core guarantee)
 
