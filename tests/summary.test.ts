@@ -136,9 +136,11 @@ describe('risk caveats stay in the open', () => {
   it('states unverified requirements as one warning line, outside the details block', () => {
     const open = openBody(buildSummaryComment('a/b', 1, [finding], run({ requirementsVerified: false })));
     expect(open).toMatch(
-      /^⚠️ No linked issue found — the requirements check ran against the PR description only\. Link it with `Closes #N` for a real requirements pass\.$/m,
+      /^⚠️ Requirements unverified — no linked issue found\. The requirements check ran against the PR description only; link it with `Closes #N` for a real requirements pass\.$/m,
     );
-    expect(open).not.toMatch(/Requirements unverified/);
+    // the whole caveat is that one line: no heading, no paragraph under it
+    expect(open).not.toMatch(/No linked GitHub issue was found/);
+    expect(open).not.toMatch(/### Requirements/);
   });
 
   it('states truncated context as one warning line, outside the details block', () => {
@@ -162,7 +164,7 @@ describe('risk caveats stay in the open', () => {
 
   it('sits between the findings and the collapsed run details', () => {
     const s = buildSummaryComment('a/b', 1, [finding], run({ requirementsVerified: false, contextTruncated: true }));
-    const caveat = s.indexOf('⚠️ No linked issue found');
+    const caveat = s.indexOf('⚠️ Requirements unverified');
     expect(s.indexOf('### Findings')).toBeLessThan(caveat);
     expect(caveat).toBeLessThan(s.indexOf('<details>'));
   });
@@ -282,8 +284,8 @@ describe('buildSummaryComment', () => {
   });
 
   it('declares unverified requirements only when the ticket is missing', () => {
-    expect(openBody(buildSummaryComment('a/b', 1, [], run({ requirementsVerified: false })))).toMatch(/No linked issue found/);
-    expect(buildSummaryComment('a/b', 1, [], run({ requirementsVerified: true }))).not.toMatch(/No linked issue found/);
+    expect(openBody(buildSummaryComment('a/b', 1, [], run({ requirementsVerified: false })))).toMatch(/Requirements unverified/);
+    expect(buildSummaryComment('a/b', 1, [], run({ requirementsVerified: true }))).not.toMatch(/Requirements unverified/);
   });
 
   it('discloses basic models honestly, and stays quiet about capable ones', () => {

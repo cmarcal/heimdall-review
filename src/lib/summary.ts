@@ -131,7 +131,7 @@ export function buildSummaryComment(
   // them, so hiding one behind a click would be hiding the honest part.
   if (!run.requirementsVerified) {
     lines.push(
-      '⚠️ No linked issue found — the requirements check ran against the PR description only. Link it with `Closes #N` for a real requirements pass.',
+      '⚠️ Requirements unverified — no linked issue found. The requirements check ran against the PR description only; link it with `Closes #N` for a real requirements pass.',
     );
     lines.push('');
   }
