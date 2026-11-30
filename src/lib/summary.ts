@@ -61,15 +61,34 @@ export function buildRunDetails(run: RunSummary): string {
   }
 
   if (run.notReviewed.length) {
-    const files = run.notReviewed.map((n) => `\`${n.file}\` (${n.reason})`).join(' · ');
+    // Reasons carry their own parentheses ("over per-file cap (412 changed
+    // lines)"), so the file and its reason are joined by a dash, not brackets.
+    const files = run.notReviewed.map((n) => `\`${n.file}\` — ${n.reason}`).join(' · ');
     lines.push(`**Not deeply reviewed** — ${files}`);
     lines.push('');
   }
+
+  // What the run cost and what teach mode did are run housekeeping: declared in
+  // full, one line each, behind the same click as the coverage table.
+  const budget = run.budgetUsd > 0 ? `LLM budget: $${run.spentUsd.toFixed(3)} of $${run.budgetUsd.toFixed(2)}.` : '';
+  // Only when teach mode had something to explain: an author reading a review
+  // that changed nothing should not have to wonder what changed.
+  const t = run.teach;
+  const teach = t && t.eligible > 0
+    ? `Teach mode: ${plural(t.taught, 'finding')} under ${t.below}/100 explained in full, ${t.fallback} kept the terse comment.`
+    : '';
+  for (const note of [budget, teach]) if (note) lines.push(note);
+  if (budget || teach) lines.push('');
 
   lines.push('</details>');
   return lines.join('\n');
 }
 
+/**
+ * The pinned summary comment, top to bottom: verdict, findings, the caveats that
+ * change how much to trust them, the collapsed run disclosures, one advisory
+ * line. Short enough to read in one glance; nothing declared is missing.
+ */
 export function buildSummaryComment(
   ctxRepo: string,
   prNumber: number,
@@ -130,23 +149,6 @@ export function buildSummaryComment(
 
   lines.push(buildRunDetails(run));
   lines.push('');
-
-  const notes: string[] = [];
-  if (run.budgetUsd > 0) notes.push(`LLM budget: $${run.spentUsd.toFixed(3)} of $${run.budgetUsd.toFixed(2)} spent.`);
-  // Only say it when teach mode had something to explain: an author reading a
-  // review that changed nothing should not have to wonder what changed.
-  if (run.teach && run.teach.eligible > 0) {
-    const t = run.teach;
-    notes.push(
-      `Teach mode is on: ${t.taught} finding${t.taught === 1 ? '' : 's'} under the bar (${t.below}/100) explained in full — ` +
-        `what the code does, why it breaks, how to fix it; ${t.fallback} kept the terse comment.`,
-    );
-  }
-  if (notes.length) {
-    lines.push('### Notes');
-    for (const n of notes) lines.push(`- ${n}`);
-    lines.push('');
-  }
 
   // The one line that says what the comment is: advisory, never an approval, and
   // a blocker this run posted is a request for changes, not a gate.

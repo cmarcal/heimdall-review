@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { fixProse } from '../src/lib/prose.js';
 import { computeVerdict, buildSummaryComment, buildRunDetails, SUMMARY_MARKER } from '../src/lib/summary.js';
 import type { CoverageRow, RunSummary, VerifiedFinding } from '../src/lib/types.js';
 
@@ -87,8 +88,7 @@ describe('disclosures ship collapsed under Run details', () => {
     expect(d).toContain('`src/b.ts`');
     expect(d).toContain('`src/c.ts`');
     expect(d).toContain('unhandled rejection in the retry loop');
-    expect(d).toContain('`fixtures/big.json`');
-    expect(d).toContain('over per-file cap (412 changed lines)');
+    expect(d).toContain('`fixtures/big.json` — over per-file cap (412 changed lines)');
     expect(d).toContain('`assets/sprite.png`');
     expect(d).toContain('skip pattern');
   });
@@ -212,6 +212,48 @@ describe('budget and teach lines', () => {
   });
 });
 
+// The deliverable: what a reader sees without clicking shrinks, and the parts
+// that shrink are the disclosures, never the disclosures themselves.
+describe('the open comment stays short', () => {
+  it('keeps the un-clicked body under 900 characters and every disclosure in the body', () => {
+    const { findings, run: r } = representative();
+    const s = buildSummaryComment('acme/shop', 42, findings, r, true);
+    expect(openBody(s).length).toBeLessThan(900);
+    for (const c of r.coverage) expect(s).toContain(c.agent);
+    for (const g of r.gaps) expect(s).toContain(g.file);
+    for (const n of r.notReviewed) expect(s).toContain(n.file);
+    expect(s).toContain('dropped');
+    expect(s).toContain('2 majors');
+  });
+});
+
+// The score map is private: GitHub sees tier labels, nothing else.
+describe('the private numbers stay private', () => {
+  it('leaks no sub-score and no total', () => {
+    const { findings, run: r } = representative();
+    const s = buildSummaryComment('acme/shop', 42, findings, { ...r, teach: { below: 60, eligible: 3, taught: 2, fallback: 1 } }, true);
+    for (const banned of ['impact=', 'certainty=', 'blastRadius', 'blast=', 'score: 25', 'score 25'])
+      expect(s).not.toContain(banned);
+    expect(s).not.toMatch(/\bimpact\b/i);
+    expect(s).not.toMatch(/\bcertainty\b/i);
+    expect(s).toMatch(/Blocker/);
+  });
+});
+
+// The publisher runs the summary through the prose gate before posting; a body
+// that needed fixing would mean the comment ships with declared corrections.
+describe('the built body passes the prose gate untouched', () => {
+  it('needs no prose fixes for a full run and for a clean run', () => {
+    const { findings, run: r } = representative();
+    const full = fixProse(
+      buildSummaryComment('acme/shop', 42, findings, { ...r, usedBasicModel: true, contextTruncated: true }, true),
+    );
+    expect(full.fixes).toEqual([]);
+    const clean = fixProse(buildSummaryComment('acme/shop', 42, [], run({ verdict: computeVerdict(counts()) })));
+    expect(clean.fixes).toEqual([]);
+  });
+});
+
 describe('computeVerdict', () => {
   it('prioritizes blockers, then majors, then minors', () => {
     expect(computeVerdict(counts(1))).toMatch(/Needs work/);
@@ -227,9 +269,9 @@ describe('computeVerdict', () => {
 });
 
 describe('buildSummaryComment', () => {
-  it('always carries the marker and the advisory tone', () => {
+  it('always carries the marker as its first line and the advisory tone', () => {
     const s = buildSummaryComment('acme/x', 1, [], run({}));
-    expect(s).toContain(SUMMARY_MARKER);
+    expect(s.split('\n')[0]).toBe(SUMMARY_MARKER); // re-runs find it and update in place
     expect(s).toMatch(/never approves and never gates/);
   });
 
@@ -265,9 +307,11 @@ describe('buildSummaryComment', () => {
   });
 });
 
-// Teach mode is visible on the PR: the author should know why one comment reads
-// like a lesson and another does not. The bar is a repo-wide calibration number
-// that ships in config/scoring.json — no finding's score moves into the open.
+// Teach mode is still declared on the PR — the author should know why one
+// comment reads like a lesson and another does not — inside the collapsed run
+// details, with the rest of the run's housekeeping. The bar is a repo-wide
+// calibration number that ships in config/scoring.json; no finding's score
+// moves into the open, collapsed or otherwise.
 describe('teach mode in the published summary', () => {
   const taught = run({ teach: { below: 60, eligible: 3, taught: 2, fallback: 1 } });
 
