@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { computeVerdict, buildSummaryComment, SUMMARY_MARKER } from '../src/lib/summary.js';
-import type { RunSummary, VerifiedFinding } from '../src/lib/types.js';
+import { computeVerdict, buildSummaryComment, buildRunDetails, SUMMARY_MARKER } from '../src/lib/summary.js';
+import type { CoverageRow, RunSummary, VerifiedFinding } from '../src/lib/types.js';
 
 const counts = (blocker = 0, major = 0, minor = 0, nit = 0) => ({ blocker, major, minor, nit });
 
@@ -15,6 +15,94 @@ const finding: VerifiedFinding = {
   title: 'XSS', verifiedEvidence: 'x', why: 'w', suggestion: 's', status: 'keep',
   impact: 9, certainty: 8, blastRadius: 8, score: 25, tier: 'blocker',
 };
+
+const row = (agent: string, over: Partial<CoverageRow> = {}): CoverageRow => ({
+  agent, status: 'done', model: 'gpt-5', capability: 'high', findings: 0, dropped: 0, ...over,
+});
+
+/** Everything the run collapsed behind <details>; '' when there is no block. */
+const details = (body: string): string => body.match(/<details>[\s\S]*?<\/details>/)?.[0] ?? '';
+/** The comment a reader sees without clicking anything: the body minus the details block. */
+const openBody = (body: string): string => body.replace(/<details>[\s\S]*?<\/details>/g, '');
+
+// A full run: every disclosure has content, so a dropped section shows up as a
+// missing name rather than an empty case nobody notices.
+const fullRun = (): RunSummary =>
+  run({
+    counts: counts(1, 2),
+    coverage: [
+      row('security', { findings: 1, dropped: 1 }),
+      row('requirements', { findings: 1 }),
+      row('e2e-tests', { status: 'partial' }),
+      row('architecture'),
+      row('regression', { dropped: 2 }),
+      row('performance', { status: 'failed', model: 'gpt-5-mini', capability: 'standard' }),
+      row('standards'),
+    ],
+    gaps: [
+      { file: 'src/b.ts', clean: true },
+      { file: 'src/c.ts', clean: false, note: 'unhandled rejection in the retry loop' },
+    ],
+    notReviewed: [
+      { file: 'fixtures/big.json', reason: 'over per-file cap (412 changed lines)' },
+      { file: 'assets/sprite.png', reason: 'skip pattern' },
+    ],
+  });
+
+// PLAN's representative run: 3 findings, full coverage, gaps, not-reviewed rows.
+const representative = (): { findings: VerifiedFinding[]; run: RunSummary } => ({
+  findings: [
+    finding,
+    { ...finding, findingId: 'f2', tier: 'major', file: 'src/api/users.ts', line: 88, title: 'Missing rate limit on password reset' },
+    { ...finding, findingId: 'f3', tier: 'major', file: 'src/api/users.ts', line: 120, title: 'Password stored in plain text' },
+  ],
+  run: { ...fullRun(), verdict: '❌ Needs work — 1 blocker, 2 majors', spentUsd: 0.412, requirementsVerified: false },
+});
+
+// The pinned comment is the thing a human reads on the PR. The disclosures stay
+// (AGENTS.md: declared coverage beats fake coverage) but they ship collapsed, so
+// the open body is the verdict and the findings.
+describe('disclosures ship collapsed under Run details', () => {
+  it('does not open with a Coverage, gap-check or not-reviewed section', () => {
+    const s = buildSummaryComment('a/b', 1, [finding], fullRun());
+    expect(s).not.toMatch(/^### Coverage$/m);
+    expect(s).not.toMatch(/^### Files no specialist flagged/m);
+    expect(s).not.toMatch(/^### Not deeply reviewed/m);
+    expect(openBody(s)).not.toContain('| specialist | status |');
+  });
+
+  it('renders one details block whose heading counts the run', () => {
+    const s = buildSummaryComment('a/b', 1, [finding], fullRun());
+    expect(s.match(/<details>/g)).toHaveLength(1);
+    expect(details(s)).toContain('<summary>Run details — 7 specialists · 2 files gap-checked · 2 files not deeply reviewed</summary>');
+  });
+
+  it('loses nothing: every coverage row, gap file and not-reviewed file is in the block', () => {
+    const r = fullRun();
+    const d = details(buildSummaryComment('a/b', 1, [finding], r));
+    for (const c of r.coverage)
+      expect(d).toContain(`| ${c.agent} | ${c.status} | \`${c.model}\` | ${c.capability} | ${c.findings} | ${c.dropped} |`);
+    expect(d).toContain('`src/b.ts`');
+    expect(d).toContain('`src/c.ts`');
+    expect(d).toContain('unhandled rejection in the retry loop');
+    expect(d).toContain('`fixtures/big.json`');
+    expect(d).toContain('over per-file cap (412 changed lines)');
+    expect(d).toContain('`assets/sprite.png`');
+    expect(d).toContain('skip pattern');
+  });
+
+  it('keeps the table footnotes next to the table, inside the block', () => {
+    const d = details(buildSummaryComment('a/b', 1, [finding], fullRun()));
+    expect(d).toMatch(/¹ declared model capability · ² candidates the second pass could not verify/);
+  });
+
+  it('states that no specialist completed instead of showing an empty table', () => {
+    const d = buildRunDetails(run({}));
+    expect(d).toMatch(/^<details>/);
+    expect(d).toMatch(/No specialist completed this run\./);
+    expect(d).not.toContain('| specialist | status |');
+  });
+});
 
 describe('computeVerdict', () => {
   it('prioritizes blockers, then majors, then minors', () => {

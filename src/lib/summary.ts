@@ -20,6 +20,56 @@ export function tierLabel(tier: Tier): string {
   return { blocker: 'Blocker', major: 'Major', minor: 'Minor', nit: 'Nit' }[tier];
 }
 
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * Everything the run must declare but the reader does not need up front: the
+ * coverage table, the gap-check list, the files no specialist flagged, the files
+ * that were never deeply reviewed. Collapsed, never deleted — a disclosure
+ * nobody has to read is still a disclosure.
+ */
+export function buildRunDetails(run: RunSummary): string {
+  const lines: string[] = [];
+  lines.push('<details>');
+  lines.push(
+    `<summary>Run details — ${plural(run.coverage.length, 'specialist')} · ` +
+      `${plural(run.gaps.length, 'file')} gap-checked · ` +
+      `${plural(run.notReviewed.length, 'file')} not deeply reviewed</summary>`,
+  );
+  lines.push('');
+
+  if (run.coverage.length) {
+    lines.push('| specialist | status | model | tier¹ | findings | dropped² |');
+    lines.push('|---|---|---|---|---|---|');
+    for (const c of run.coverage) {
+      lines.push(`| ${c.agent} | ${c.status} | \`${c.model}\` | ${c.capability} | ${c.findings} | ${c.dropped} |`);
+    }
+    lines.push('');
+    lines.push('¹ declared model capability · ² candidates the second pass could not verify against real code (deleted, not posted)');
+    lines.push('');
+  } else {
+    lines.push('No specialist completed this run.');
+    lines.push('');
+  }
+
+  if (run.gaps.length) {
+    const files = run.gaps
+      .map((g) => `\`${g.file}\` ${g.clean ? 'clean' : `⚠️ ${g.note ?? 'flagged by gap-check'}`}`)
+      .join(' · ');
+    lines.push(`**Gap-checked, no specialist flagged them** — ${files}`);
+    lines.push('');
+  }
+
+  if (run.notReviewed.length) {
+    const files = run.notReviewed.map((n) => `\`${n.file}\` (${n.reason})`).join(' · ');
+    lines.push(`**Not deeply reviewed** — ${files}`);
+    lines.push('');
+  }
+
+  lines.push('</details>');
+  return lines.join('\n');
+}
+
 export function buildSummaryComment(
   ctxRepo: string,
   prNumber: number,
@@ -58,32 +108,8 @@ export function buildSummaryComment(
     }
   }
 
-  lines.push('### Coverage');
+  lines.push(buildRunDetails(run));
   lines.push('');
-  lines.push('| specialist | status | model | tier¹ | findings | dropped² |');
-  lines.push('|---|---|---|---|---|---|');
-  for (const c of run.coverage) {
-    lines.push(`| ${c.agent} | ${c.status} | \`${c.model}\` | ${c.capability} | ${c.findings} | ${c.dropped} |`);
-  }
-  lines.push('');
-  lines.push('¹ declared model capability · ² candidates the second pass could not verify against real code (deleted, not posted)');
-  lines.push('');
-
-  if (run.gaps.length) {
-    lines.push('### Files no specialist flagged (gap-check pass)');
-    lines.push('');
-    for (const g of run.gaps) {
-      lines.push(g.clean ? `- \`${g.file}\` — clean` : `- \`${g.file}\` — ⚠️ ${g.note ?? 'flagged by gap-check'}`);
-    }
-    lines.push('');
-  }
-
-  if (run.notReviewed.length) {
-    lines.push('### Not deeply reviewed (declared, not hidden)');
-    lines.push('');
-    for (const n of run.notReviewed) lines.push(`- \`${n.file}\` — ${n.reason}`);
-    lines.push('');
-  }
 
   if (!run.requirementsVerified) {
     lines.push(
