@@ -104,6 +104,68 @@ describe('disclosures ship collapsed under Run details', () => {
   });
 });
 
+// The findings list is the reason the comment exists: it stays open, and one
+// line says how many there are and where to read them.
+describe('findings list', () => {
+  it('opens with a Findings header and a lead line pointing at the inline comments', () => {
+    const s = buildSummaryComment('a/b', 1, [finding, { ...finding, findingId: 'f2', tier: 'nit' }], run({}));
+    expect(s).toMatch(/^### Findings$/m);
+    expect(s).toMatch(/^2 findings — each one is an inline comment on the diff\.$/m);
+    expect(s).toMatch(/\*\*💀 Blocker — 1\*\*/);
+    expect(s).toMatch(/\*\*🔵 Nit — 1\*\*/);
+  });
+
+  it('says finding, not findings, for one', () => {
+    expect(buildSummaryComment('a/b', 1, [finding], run({}))).toMatch(/^1 finding — it is an inline comment on the diff\.$/m);
+  });
+
+  it('renders no header and no lead line when nothing survived', () => {
+    const s = buildSummaryComment('a/b', 1, [], fullRun());
+    expect(s).not.toMatch(/### Findings/);
+    expect(s).not.toMatch(/inline comment/);
+    expect(s).toMatch(/^\*\*Verdict:\*\*/m);
+    expect(details(s)).toContain('<summary>Run details');
+  });
+});
+
+// These change how much to trust the review, so the reader sees them without
+// clicking anything.
+describe('risk caveats stay in the open', () => {
+  it('states unverified requirements as one warning line, outside the details block', () => {
+    const open = openBody(buildSummaryComment('a/b', 1, [finding], run({ requirementsVerified: false })));
+    expect(open).toMatch(
+      /^⚠️ No linked issue found — the requirements check ran against the PR description only\. Link it with `Closes #N` for a real requirements pass\.$/m,
+    );
+    expect(open).not.toMatch(/Requirements unverified/);
+  });
+
+  it('states truncated context as one warning line, outside the details block', () => {
+    const open = openBody(buildSummaryComment('a/b', 1, [finding], run({ contextTruncated: true })));
+    expect(open).toMatch(/^⚠️ Context was truncated to fit the model window — file coverage is partial\.$/m);
+  });
+
+  it('states basic-capability models as one warning line, outside the details block', () => {
+    const open = openBody(
+      buildSummaryComment('a/b', 1, [finding], run({
+        usedBasicModel: true,
+        modelsUsed: [
+          { role: 'security', model: 'llama3.1:8b', capability: 'basic' },
+          { role: 'verifier', model: 'llama3.1:8b', capability: 'basic' },
+        ],
+      })),
+    );
+    expect(open).toMatch(/^⚠️ Models used: `llama3\.1:8b` \(basic\) — expect shallower security and regression analysis/m);
+    expect(open.match(/`llama3\.1:8b`/g)).toHaveLength(1);
+  });
+
+  it('sits between the findings and the collapsed run details', () => {
+    const s = buildSummaryComment('a/b', 1, [finding], run({ requirementsVerified: false, contextTruncated: true }));
+    const caveat = s.indexOf('⚠️ No linked issue found');
+    expect(s.indexOf('### Findings')).toBeLessThan(caveat);
+    expect(caveat).toBeLessThan(s.indexOf('<details>'));
+  });
+});
+
 describe('computeVerdict', () => {
   it('prioritizes blockers, then majors, then minors', () => {
     expect(computeVerdict(counts(1))).toMatch(/Needs work/);

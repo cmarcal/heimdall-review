@@ -92,7 +92,13 @@ export function buildSummaryComment(
   lines.push('');
 
   if (findings.length) {
-    lines.push('### Findings (inline comments on the diff)');
+    lines.push('### Findings');
+    lines.push('');
+    lines.push(
+      findings.length === 1
+        ? '1 finding — it is an inline comment on the diff.'
+        : `${plural(findings.length, 'finding')} — each one is an inline comment on the diff.`,
+    );
     lines.push('');
     const order: Tier[] = ['blocker', 'major', 'minor', 'nit'];
     for (const t of order) {
