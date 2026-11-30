@@ -24,6 +24,8 @@ const row = (agent: string, over: Partial<CoverageRow> = {}): CoverageRow => ({
 const details = (body: string): string => body.match(/<details>[\s\S]*?<\/details>/)?.[0] ?? '';
 /** The comment a reader sees without clicking anything: the body minus the details block. */
 const openBody = (body: string): string => body.replace(/<details>[\s\S]*?<\/details>/g, '');
+/** The last non-empty line: where the footer belongs. */
+const lastLine = (body: string): string => body.trimEnd().split('\n').pop() ?? '';
 
 // A full run: every disclosure has content, so a dropped section shows up as a
 // missing name rather than an empty case nobody notices.
@@ -170,18 +172,43 @@ describe('risk caveats stay in the open', () => {
 // the comment for.
 describe('advisory footer', () => {
   it('closes the comment with the advisory line instead of opening with it', () => {
-    const s = buildSummaryComment('a/b', 1, [finding], fullRun());
-    expect(s.trimEnd().endsWith('_Heimdall is advisory: it never approves and never gates. Humans merge._')).toBe(true);
+    const s = buildSummaryComment('a/b', 1, [finding], fullRun(), false);
+    expect(lastLine(s)).toBe('_Heimdall is advisory: it never approves and never gates. Humans merge._');
     expect(s).not.toMatch(/Advisory review by Heimdall \(multi-agent\)/);
     // verdict line right under the title: the reader sees the verdict first
-    expect(s.split('\n')[4]).toMatch(/^\*\*Verdict:\*\*/);
+    expect(s.split('\n').slice(0, 4)).toEqual([
+      SUMMARY_MARKER,
+      expect.stringContaining('Heimdall review'),
+      '',
+      expect.stringMatching(/^\*\*Verdict:\*\*/),
+    ]);
   });
 
   it('still says the run requests changes when a blocker gates it', () => {
     const s = buildSummaryComment('a/b', 1, [finding], run({ counts: counts(1, 2) }), true);
-    expect(s.trimEnd()).toBe(
+    expect(lastLine(s)).toBe(
       '_Heimdall is advisory: it never approves. This run **requests changes** — blockers must be resolved before merge. Humans merge._',
     );
+  });
+});
+
+// Spend and teach-mode counts belong with the rest of the run's housekeeping:
+// declared, inside the block, one line each.
+describe('budget and teach lines', () => {
+  it('reports spend inside the block and opens no Notes section', () => {
+    const s = buildSummaryComment('a/b', 1, [finding], run({ budgetUsd: 3, spentUsd: 0.412 }));
+    expect(details(s)).toContain('LLM budget: $0.412 of $3.00.');
+    expect(openBody(s)).not.toMatch(/### Notes/);
+    expect(openBody(s)).not.toMatch(/LLM budget/);
+  });
+
+  it('says nothing about spend when the run had no budget', () => {
+    expect(buildSummaryComment('a/b', 1, [finding], run({ budgetUsd: 0, spentUsd: 0 }))).not.toMatch(/LLM budget/);
+  });
+
+  it('reports what teach mode did inside the block', () => {
+    const d = details(buildSummaryComment('a/b', 1, [finding], run({ teach: { below: 60, eligible: 3, taught: 2, fallback: 1 } })));
+    expect(d).toMatch(/^Teach mode: 2 findings under 60\/100 explained in full, 1 kept the terse comment\.$/m);
   });
 });
 
@@ -191,6 +218,11 @@ describe('computeVerdict', () => {
     expect(computeVerdict(counts(0, 2))).toMatch(/2 majors/);
     expect(computeVerdict(counts(0, 0, 1))).toMatch(/Comment only/);
     expect(computeVerdict(counts())).toMatch(/No findings/);
+  });
+
+  it('counts majors in a blocker verdict the same way', () => {
+    expect(computeVerdict(counts(1, 2))).toBe('❌ Needs work — 1 blocker, 2 majors');
+    expect(computeVerdict(counts(2, 1))).toBe('❌ Needs work — 2 blockers, 1 major');
   });
 });
 

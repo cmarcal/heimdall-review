@@ -3,11 +3,13 @@ import type { RunSummary, Tier, VerifiedFinding } from './types.js';
 
 export const SUMMARY_MARKER = '<!-- heimdall:summary -->';
 
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 export function computeVerdict(counts: Record<Tier, number>): string {
   if (counts.blocker > 0)
-    return `❌ Needs work — ${counts.blocker} blocker${counts.blocker > 1 ? 's' : ''}${counts.major ? `, ${counts.major} major(s)` : ''}`;
-  if (counts.major > 0) return `⚠️ Needs work — ${counts.major} major${counts.major > 1 ? 's' : ''}`;
-  if (counts.minor > 0) return `🟡 Comment only — ${counts.minor} minor${counts.minor > 1 ? 's' : ''}, nothing blocking`;
+    return `❌ Needs work — ${plural(counts.blocker, 'blocker')}${counts.major ? `, ${plural(counts.major, 'major')}` : ''}`;
+  if (counts.major > 0) return `⚠️ Needs work — ${plural(counts.major, 'major')}`;
+  if (counts.minor > 0) return `🟡 Comment only — ${plural(counts.minor, 'minor')}, nothing blocking`;
   if (counts.nit > 0) return `🔵 Nits only — author's discretion`;
   return '✅ No findings — all specialists and gap-checks came back clean';
 }
@@ -19,8 +21,6 @@ export function tierIcon(tier: Tier): string {
 export function tierLabel(tier: Tier): string {
   return { blocker: 'Blocker', major: 'Major', minor: 'Minor', nit: 'Nit' }[tier];
 }
-
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
  * Everything the run must declare but the reader does not need up front: the
@@ -83,12 +83,6 @@ export function buildSummaryComment(
   lines.push(`## 🛰️ Heimdall review — \`${ctxRepo}\` · PR #${prNumber}`);
   lines.push('');
   lines.push(`**Verdict:** ${run.verdict}`);
-  lines.push('');
-  lines.push(
-    requestChanges
-      ? '_Advisory review by Heimdall (multi-agent). It never approves; this run **requests changes** — blockers must be resolved. Humans merge._'
-      : '_Advisory review by Heimdall (multi-agent). It never approves and never gates — humans decide._',
-  );
   lines.push('');
 
   if (findings.length) {
@@ -153,6 +147,14 @@ export function buildSummaryComment(
     for (const n of notes) lines.push(`- ${n}`);
     lines.push('');
   }
+
+  // The one line that says what the comment is: advisory, never an approval, and
+  // a blocker this run posted is a request for changes, not a gate.
+  lines.push(
+    requestChanges
+      ? '_Heimdall is advisory: it never approves. This run **requests changes** — blockers must be resolved before merge. Humans merge._'
+      : '_Heimdall is advisory: it never approves and never gates. Humans merge._',
+  );
 
   return lines.join('\n');
 }
