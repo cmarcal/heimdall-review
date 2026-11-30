@@ -228,14 +228,52 @@ check counts as NOT verified, never as clean.
 
 ## Step 7 — report in chat, then stop and ask
 
-Build `$WORK/summary.md` with: marker line `<!-- heimdall:summary -->`, verdict
-(💀>0 → Needs work; 🔴>0 → Needs work; else Comment only / Nits / All clean),
-findings grouped by tier, coverage table (agent | status | kept | dropped),
-gap-check list, files not deeply reviewed (skipped.json), the requirements
-unverified note when ticket.json says so, and footer:
-`_Reviewed by Heimdall skill — model: <your model id> — advisory: never approves; a blocker requests changes._`
+Build `$WORK/summary.md` in the shape the CLI publishes: the verdict and the
+findings in the open, every disclosure the run owes behind one collapsed block,
+one advisory line at the bottom. Section for section:
 
-**Print the full report to the chat** — LEAD with the headline score, computed
+1. marker line `<!-- heimdall:summary -->`, as the first line — a re-run finds it
+   and updates the same comment in place;
+2. the title line `## 🛰️ Heimdall review — `+ a backticked repo + ` · PR #<n>`;
+3. `**Verdict:** <verdict>` (💀>0 → Needs work; 🔴>0 → Needs work; else Comment
+   only / Nits / All clean);
+4. `### Findings`, then one line carrying the count and where to read them
+   (`3 findings — each one is an inline comment on the diff.`), then the findings
+   grouped by tier — `**💀 Blocker — 1**`, and per finding a `- ` line with
+   backticked `file:line`, an em dash and the title. Nothing survived: render
+   neither the header nor that line;
+5. the caveats that change how much to trust the review, one `⚠️` line each, left
+   in the open — requirements unverified when ticket.json found no linked issue,
+   truncated context, and the basic-capability models you ran ("expect shallower
+   security and regression analysis");
+6. ONE collapsed block, always rendered, carrying the disclosures — never open
+   sections, and never a dropped one:
+
+   ```markdown
+   <details>
+   <summary>Run details — <n> specialists · <n> files gap-checked · <n> files not deeply reviewed</summary>
+
+   </details>
+   ```
+
+   Inside it, in this order: the coverage table
+   (`| specialist | status | model | tier¹ | findings | dropped² |`) with its
+   footnotes right below it (`¹ declared model capability · ² candidates the
+   second pass could not verify against real code (deleted, not posted)`); the
+   gap-check list; the files not deeply reviewed (skipped.json); then
+   `LLM budget: $0.412 of $3.00.` and, only when teach mode had findings under the
+   bar, `Teach mode: 2 findings under 60/100 explained in full, 1 kept the terse
+   comment.` A run where no specialist completed says `No specialist completed
+   this run.` in place of an empty table. Collapsed is not hidden: every agent,
+   every `dropped` count, every gap-checked file and every file that was not
+   deeply reviewed has to be in there.
+7. the footer, last in the body, one line —
+   `_Heimdall is advisory (model: <your model id>): it never approves and never gates. Humans merge._`,
+   and when a blocker gates this run —
+   `_Heimdall is advisory (model: <your model id>): it never approves. This run **requests changes** — blockers must be resolved before merge. Humans merge._`
+
+**Print the full report to the chat** — the chat keeps all the detail, only the
+published comment is this short. LEAD with the headline score, computed
 deterministically the same way as the CLI:
 `## 🎯 PR Score  <n>/100  <icon> <band>` where
 `n = max(0, 100 − 40·blockers − 15·majors − 5·minors − 1·nits)`;
