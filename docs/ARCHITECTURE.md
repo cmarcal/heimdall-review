@@ -28,7 +28,8 @@ lib/            the plumbing
   manifest.ts     per-repo .pr-review.json (budget/skip/specs/docs)
   dedupe.ts       deterministic close-line merge (before the LLM)
   scoring.ts      private score -> tier map + stable findingId
-  summary.ts      verdict + the pinned summary comment (marker + disclosures)
+  summary.ts      verdict + the pinned summary comment (marker up front; run
+                  disclosures shipped collapsed under "Run details")
   post.ts         gh api: review COMMENT/REQUEST_CHANGES, thread replies, self-dedupe
   orchestrator.ts the pipeline
 ```
@@ -81,6 +82,11 @@ The same honesty the tool demands of code, it applies to itself:
 - files over the per-file/total diff cap are listed as "not deeply reviewed"
 - if GraphQL thread-resolution fails, the summary says resolution state is unknown
 - if the context pack had to be truncated for a small model window, that's disclosed
+- in the pinned comment these disclosures ship **collapsed** under "Run details",
+  not deleted: the open body is the verdict, the findings and the caveats that
+  change how far to trust them, and every coverage row, gap-checked file,
+  not-reviewed file and `dropped` count is still in the comment body. The terminal
+  report and the run JSON carry them in full, unfolded.
 
 ## Publishing etiquette (`lib/post.ts`)
 
