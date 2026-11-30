@@ -166,6 +166,25 @@ describe('risk caveats stay in the open', () => {
   });
 });
 
+// One line, at the bottom, after the disclosures: what the reader should take
+// the comment for.
+describe('advisory footer', () => {
+  it('closes the comment with the advisory line instead of opening with it', () => {
+    const s = buildSummaryComment('a/b', 1, [finding], fullRun());
+    expect(s.trimEnd().endsWith('_Heimdall is advisory: it never approves and never gates. Humans merge._')).toBe(true);
+    expect(s).not.toMatch(/Advisory review by Heimdall \(multi-agent\)/);
+    // verdict line right under the title: the reader sees the verdict first
+    expect(s.split('\n')[4]).toMatch(/^\*\*Verdict:\*\*/);
+  });
+
+  it('still says the run requests changes when a blocker gates it', () => {
+    const s = buildSummaryComment('a/b', 1, [finding], run({ counts: counts(1, 2) }), true);
+    expect(s.trimEnd()).toBe(
+      '_Heimdall is advisory: it never approves. This run **requests changes** — blockers must be resolved before merge. Humans merge._',
+    );
+  });
+});
+
 describe('computeVerdict', () => {
   it('prioritizes blockers, then majors, then minors', () => {
     expect(computeVerdict(counts(1))).toMatch(/Needs work/);
@@ -189,15 +208,17 @@ describe('buildSummaryComment', () => {
   });
 
   it('declares unverified requirements only when the ticket is missing', () => {
-    expect(buildSummaryComment('a/b', 1, [], run({ requirementsVerified: false }))).toMatch(/Requirements unverified/);
-    expect(buildSummaryComment('a/b', 1, [], run({ requirementsVerified: true }))).not.toMatch(/Requirements unverified/);
+    expect(openBody(buildSummaryComment('a/b', 1, [], run({ requirementsVerified: false })))).toMatch(/No linked issue found/);
+    expect(buildSummaryComment('a/b', 1, [], run({ requirementsVerified: true }))).not.toMatch(/No linked issue found/);
   });
 
   it('discloses basic models honestly, and stays quiet about capable ones', () => {
-    const withBasic = buildSummaryComment('a/b', 1, [finding], run({
-      usedBasicModel: true,
-      modelsUsed: [{ role: 'security', model: 'llama3.1:8b', capability: 'basic' }],
-    }));
+    const withBasic = openBody(
+      buildSummaryComment('a/b', 1, [finding], run({
+        usedBasicModel: true,
+        modelsUsed: [{ role: 'security', model: 'llama3.1:8b', capability: 'basic' }],
+      })),
+    );
     expect(withBasic).toMatch(/expect shallower security and regression analysis/);
     expect(withBasic).toContain('llama3.1:8b');
 

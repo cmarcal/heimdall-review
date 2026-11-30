@@ -114,19 +114,30 @@ export function buildSummaryComment(
     }
   }
 
-  lines.push(buildRunDetails(run));
-  lines.push('');
-
+  // Risk caveats stay in the open: they change how much to trust what is above
+  // them, so hiding one behind a click would be hiding the honest part.
   if (!run.requirementsVerified) {
     lines.push(
-      '### ⚠️ Requirements unverified',
-      'No linked GitHub issue was found (flag, closing keyword, or branch convention). The Requirements specialist reviewed against the PR description only, which is a claim, not a source of truth. Link the issue with `Closes #N` for a real requirements pass.',
+      '⚠️ No linked issue found — the requirements check ran against the PR description only. Link it with `Closes #N` for a real requirements pass.',
+    );
+    lines.push('');
+  }
+  if (run.contextTruncated) {
+    lines.push('⚠️ Context was truncated to fit the model window — file coverage is partial.');
+    lines.push('');
+  }
+  if (run.usedBasicModel) {
+    const models = [...new Set(run.modelsUsed.filter((m) => m.capability === 'basic').map((m) => m.model))];
+    lines.push(
+      `⚠️ Models used: ${models.map((m) => '`' + m + '` (basic)').join(', ')} — expect shallower security and regression analysis; a human pass on the flagged files is recommended.`,
     );
     lines.push('');
   }
 
+  lines.push(buildRunDetails(run));
+  lines.push('');
+
   const notes: string[] = [];
-  if (run.contextTruncated) notes.push('Context was truncated to fit the configured models\' window — coverage of file contents is partial.');
   if (run.budgetUsd > 0) notes.push(`LLM budget: $${run.spentUsd.toFixed(3)} of $${run.budgetUsd.toFixed(2)} spent.`);
   // Only say it when teach mode had something to explain: an author reading a
   // review that changed nothing should not have to wonder what changed.
@@ -141,13 +152,6 @@ export function buildSummaryComment(
     lines.push('### Notes');
     for (const n of notes) lines.push(`- ${n}`);
     lines.push('');
-  }
-
-  if (run.usedBasicModel) {
-    const models = [...new Set(run.modelsUsed.filter((m) => m.capability === 'basic').map((m) => m.model))];
-    lines.push(
-      `---\n_Models used: ${models.map((m) => '`' + m + '` (basic)').join(', ')} — expect shallower security and regression analysis; a human pass is recommended on the flagged files._`,
-    );
   }
 
   return lines.join('\n');
